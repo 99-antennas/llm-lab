@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import socket
 import stat
@@ -257,3 +258,100 @@ def test_nothing_to_serve(tmp_path, short_tmp):
     )
     with pytest.raises(VaultError, match="Nothing to serve"):
         agent.start()
+
+
+# --- robustness: request size, slow clients, connection cap, nesting -------------------------
+
+
+def _connect(agent, client="archiver"):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(5)
+    s.connect(str(agent.socket_path_for(client)))
+    return s
+
+
+def _response(s) -> bytes:
+    buf = b""
+    while not buf.endswith(b"\n"):
+        chunk = s.recv(4096)
+        if not chunk:
+            break
+        buf += chunk
+    return buf
+
+
+def test_oversized_request_is_refused_without_reading_it_all(setup):
+    from labcore.vault.agent import MAX_REQUEST
+
+    setup.start()
+    with _connect(setup) as s:
+        with contextlib.suppress(
+            OSError
+        ):  # the agent may close before we finish sending
+            s.sendall(b"x" * (MAX_REQUEST + 4096))
+        assert b'"request too large"' in _response(s)
+
+
+def test_slow_client_is_cut_off_after_the_deadline(setup):
+    import time
+
+    setup.request_deadline = 0.3
+    setup.start()
+    with _connect(setup) as s:
+        start = time.monotonic()
+        s.sendall(b'{"op": ')  # never finishes the line
+        assert b'"request timed out"' in _response(s)
+        assert time.monotonic() - start < 3
+
+
+def test_deeply_nested_json_is_a_bad_request(setup):
+    setup.start()
+    with _connect(setup) as s:
+        s.sendall(b"[" * 5000 + b"\n")
+        assert b'"bad request"' in _response(s)
+    # and the agent still serves
+    assert send_request(
+        {"op": "get", "name": "google-drive"},
+        socket_path=str(setup.socket_path_for("archiver")),
+    ) == {"ok": True, "value": DRIVE}
+
+
+def test_connection_cap_refuses_extra_connections_and_recovers(setup):
+    import time
+
+    setup.max_connections = 2
+    setup.request_deadline = 2.0
+    setup.start()
+    idle = [_connect(setup), _connect(setup)]
+    try:
+        limit = time.monotonic() + 2
+        while (
+            setup.slots._value > 0 and time.monotonic() < limit
+        ):  # both handlers running
+            time.sleep(0.01)
+        with _connect(setup) as extra:
+            with contextlib.suppress(OSError):
+                extra.sendall(b'{"op": "ping"}\n')
+            assert _response(extra) == b""  # closed without a thread or an answer
+    finally:
+        for s in idle:
+            s.close()
+    reply: dict = {}
+    limit = time.monotonic() + 5
+    while time.monotonic() < limit and not reply.get("ok"):
+        try:
+            reply = send_request(
+                {"op": "ping"}, socket_path=str(setup.socket_path_for("archiver"))
+            )
+        except (OSError, SecretManagerError):
+            time.sleep(0.02)
+    assert reply == {"ok": True, "client": "archiver"}
+
+
+def test_private_dirs_create_missing_parents_0700(tmp_path):
+    from labcore.vault.paths import ensure_private_dir
+
+    leaf = tmp_path / "a" / "b" / "c"
+    ensure_private_dir(leaf)
+    for d in (tmp_path / "a", tmp_path / "a" / "b", leaf):
+        assert stat.S_IMODE(os.stat(d).st_mode) == 0o700

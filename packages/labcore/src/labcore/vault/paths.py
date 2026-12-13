@@ -71,6 +71,9 @@ def ensure_private_dir(path: Path) -> Path:
     the user owns for other reasons, and we never change permissions we did not create.
     """
     if not path.exists():
-        path.mkdir(parents=True, exist_ok=True)
-        os.chmod(path, 0o700)
+        # Create each missing ancestor as 0700 too (mkdir(parents=True) would use the umask).
+        missing = [p for p in (path, *path.parents) if not p.exists()]
+        for directory in reversed(missing):
+            directory.mkdir(exist_ok=True)
+            os.chmod(directory, 0o700)
     return path

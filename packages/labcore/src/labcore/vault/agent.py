@@ -26,10 +26,10 @@ import socket
 import socketserver
 import stat
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from labcore.secrets.agent import MAX_MESSAGE
 from labcore.vault.audit import AuditLog
 from labcore.vault.clients import ClientRegistry
 from labcore.vault.paths import ensure_private_dir, socket_dir
@@ -39,6 +39,45 @@ log = logging.getLogger("labcore.vault.agent")
 
 # sockaddr_un.sun_path is 104 bytes on macOS (108 on Linux), including the NUL.
 MAX_SOCKET_PATH = 103
+
+# Requests are tiny ({"op", "name" <= 128 chars, "token" 43 chars}); responses may be larger
+# (MAX_MESSAGE). Anything bigger, slower or more concurrent than this is refused, so a local
+# process (or any container that can reach the TCP port) can't tie up the agent.
+MAX_REQUEST = 16 * 1024
+REQUEST_DEADLINE = 5.0  # seconds for the whole request line, not per recv()
+MAX_CONNECTIONS = 32  # concurrent connections across all listeners
+
+
+class _RequestError(ValueError):
+    pass
+
+
+def read_request_line(
+    sock: socket.socket, *, limit: int = MAX_REQUEST, deadline: float = REQUEST_DEADLINE
+) -> bytes:
+    """Read one newline-terminated request within ``deadline`` seconds and ``limit`` bytes."""
+    end = time.monotonic() + deadline
+    buf = bytearray()
+    while True:
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            raise _RequestError("request timed out")
+        sock.settimeout(remaining)
+        try:
+            chunk = sock.recv(4096)
+        except TimeoutError:
+            raise _RequestError("request timed out") from None
+        if not chunk:
+            break
+        buf.extend(chunk)
+        newline = buf.find(b"\n")
+        if newline != -1:
+            if newline > limit:
+                raise _RequestError("request too large")
+            return bytes(buf[:newline])
+        if len(buf) > limit:
+            raise _RequestError("request too large")
+    return bytes(buf)
 
 
 def _is_loopback(host: str) -> bool:
@@ -58,8 +97,19 @@ class VaultAgent:
     socket_root: Path | None = None
     tcp: tuple[str, int] | None = None
     unix: bool = True
+    max_connections: int = MAX_CONNECTIONS
+    request_deadline: float = REQUEST_DEADLINE
     _servers: list = field(default_factory=list, init=False, repr=False)
     _threads: list = field(default_factory=list, init=False, repr=False)
+    _slots: threading.BoundedSemaphore | None = field(
+        default=None, init=False, repr=False
+    )
+
+    @property
+    def slots(self) -> threading.BoundedSemaphore:
+        if self._slots is None:
+            self._slots = threading.BoundedSemaphore(self.max_connections)
+        return self._slots
 
     # -- request handling (transport independent) ---------------------------------------------
 
@@ -223,47 +273,69 @@ def _socket_alive(path: Path) -> bool:
     return True
 
 
-class _Handler(socketserver.StreamRequestHandler):
-    timeout = 10
-
+class _Handler(socketserver.BaseRequestHandler):
     def handle(self) -> None:
         server = self.server
         agent: VaultAgent = server.agent  # type: ignore[attr-defined]
         transport = "tcp" if isinstance(server, _TCPServer) else "unix"
+        sock: socket.socket = self.request
         try:
-            line = self.rfile.readline(MAX_MESSAGE + 1)
-            if len(line) > MAX_MESSAGE:
-                response = {"ok": False, "error": "request too large"}
-            else:
-                request = json.loads(line or b"{}")
-                if not isinstance(request, dict):
-                    raise ValueError("request must be a JSON object")
+            line = read_request_line(sock, deadline=agent.request_deadline)
+            request = json.loads(line or b"{}")
+            if isinstance(request, dict):
                 response = agent.handle(
                     request,
                     client_name=getattr(server, "client", None),
                     transport=transport,
                 )
-        except (ValueError, UnicodeDecodeError):
+            else:
+                response = {"ok": False, "error": "bad request"}
+        except _RequestError as exc:
+            response = {"ok": False, "error": str(exc)}
+        except (ValueError, UnicodeDecodeError, RecursionError):
             response = {"ok": False, "error": "bad request"}
         except VaultError as exc:
             # Messages from the vault never contain values.
             log.warning("vault error while serving a request: %s", exc)
             response = {"ok": False, "error": "vault unavailable"}
         with contextlib.suppress(OSError):
-            self.wfile.write(json.dumps(response).encode("utf-8") + b"\n")
+            sock.settimeout(agent.request_deadline)
+            sock.sendall(json.dumps(response).encode("utf-8") + b"\n")
 
 
-class _UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+class _BoundedThreadingMixIn(socketserver.ThreadingMixIn):
+    """One thread per connection, but at most ``agent.max_connections`` at once (shared by all
+    listeners). Over the limit, the connection is closed immediately without a thread."""
+
     daemon_threads = True
+    block_on_close = False
 
+    def process_request(self, request, client_address):
+        slots = self.agent.slots  # type: ignore[attr-defined]
+        if not slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.agent.slots.release()  # type: ignore[attr-defined]
+
+
+class _UnixServer(_BoundedThreadingMixIn, socketserver.UnixStreamServer):
     def __init__(self, path, handler, *, agent: VaultAgent, client: str):
         self.agent = agent
         self.client = client
         super().__init__(path, handler)
 
 
-class _TCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
-    daemon_threads = True
+class _TCPServer(_BoundedThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
 
     def __init__(self, addr, handler, *, agent: VaultAgent):
