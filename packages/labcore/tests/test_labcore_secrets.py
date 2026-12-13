@@ -165,12 +165,13 @@ def test_env_rejects_invalid_names():
         EnvSecretBackend().get_secret("env://not a var")
 
 
-# --- file:// stub ----------------------------------------------------------------------------
+# --- file:// (full coverage in test_vault_store.py) -------------------------------------------
 
 
-def test_file_backend_is_not_implemented():
-    with pytest.raises(NotImplementedError, match="not implemented yet"):
-        FileSecretBackend().get_secret("file://~/.labcore/vault.age#db")
+@pytest.mark.parametrize("ref", ["file://", "file://a/b", "file://vault.age#db"])
+def test_file_backend_rejects_bad_refs(ref):
+    with pytest.raises(SecretManagerError, match="file://<secret-name>"):
+        FileSecretBackend().get_secret(ref)
 
 
 # --- resolver --------------------------------------------------------------------------------
@@ -188,7 +189,7 @@ def test_resolver_dispatches_by_scheme(monkeypatch, fake_keyring):
     assert resolver.get_secret("keychain://svc/acct") == "from-keychain"
     assert resolver.get_secret("gsm://p/s/1") == "gsm:gsm://p/s/1"
     assert get_secret("env://LABCORE_TEST_SECRET") == "from-env"
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(SecretManagerError, match="file://<secret-name>"):
         resolver.get_secret("file://vault#x")
 
 
