@@ -1,0 +1,36 @@
+[project]
+name = "labcore"
+version = "0.1.0"
+description = "Shared config, secret backends and local model client for llm-lab and archiver"
+requires-python = ">=3.11"
+dependencies = [
+  "pyyaml>=6.0.0",
+  "pydantic>=2.8.0",
+  "httpx>=0.27.0",
+]
+
+[project.optional-dependencies]
+# Google Secret Manager backend (gsm://)
+gsm = [
+  "google-cloud-secret-manager>=2.23.0",
+  "google-auth>=2.36.0",
+]
+# OS keychain backend (keychain://) via the `keyring` library
+keychain = [
+  "keyring>=25.0.0",
+]
+# Encrypted local vault (file://), vault agent and `labcore` CLI
+vault = [
+  "pyrage>=1.2.0",
+  "keyring>=25.0.0",
+]
+
+[project.scripts]
+labcore = "labcore.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/labcore"]

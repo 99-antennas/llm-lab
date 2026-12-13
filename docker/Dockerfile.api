@@ -8,6 +8,7 @@ ENV UV_SYSTEM_PYTHON=1
 ENV PATH="/app/.venv/bin:$PATH"
 
 COPY pyproject.toml uv.lock README.md ./
+COPY packages ./packages
 RUN uv sync --frozen --no-dev --no-editable
 
 COPY . .
@@ -25,6 +26,8 @@ RUN python3 -m venv /opt/hermes-gsm-venv \
 
 COPY apps/hermes_gateway.py /opt/hermes-gsm/apps/hermes_gateway.py
 COPY clients/secret_manager.py /opt/hermes-gsm/clients/secret_manager.py
+# clients/secret_manager.py re-exports labcore's GSM backend (stdlib-only at import time).
+COPY packages/labcore/src/labcore /opt/hermes-gsm/labcore
 COPY docker/hermes-secrets-init.py /opt/hermes-gsm/docker/hermes-secrets-init.py
 COPY docker/hermes-secrets-init.sh /etc/cont-init.d/014-hermes-google-secrets
 RUN chmod 0755 /etc/cont-init.d/014-hermes-google-secrets

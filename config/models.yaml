@@ -1,0 +1,35 @@
+# Model registry for labcore.ModelClient: role -> OpenAI-compatible endpoint + model id.
+# Swapping a model is an edit here (keep evals green first, see archiver ARCHITECTURE.md §3).
+#
+# ${VAR} / ${VAR:-default} expand from the environment when a role is used.
+# On the host the llama.cpp server is at localhost:8080; from inside Docker set
+#   LLM_BASE_URL=http://host.docker.internal:8080/v1
+# Override the file location with LABCORE_MODELS_CONFIG=/path/to/models.yaml.
+
+defaults:
+  base_url: ${LLM_BASE_URL:-http://localhost:8080/v1}
+  # llama-server needs no key. If an endpoint does, reference it, never inline it:
+  # api_key_ref: keychain://llm-lab/llm-api-key   (or env://LLM_API_KEY, gsm://...)
+  timeout: 120
+
+roles:
+  # Served today by scripts/start_llama_server.sh (launchd), -c 131072.
+  agent:
+    model: Qwen3.6-35B-A3B-UD-Q4_K_M.gguf
+    context: 131072
+  chat:
+    model: Qwen3.6-35B-A3B-UD-Q4_K_M.gguf
+    context: 131072
+
+  # Not served yet: placeholders until the models are chosen and evaluated.
+  embed:
+    base_url: ${LLM_EMBED_BASE_URL:-http://localhost:8081/v1}  # llama-server --embeddings
+    model: ${LLM_EMBED_MODEL:-embedding-model-tbd}
+    dims: 1024
+  vision:
+    base_url: ${LLM_VISION_BASE_URL:-http://localhost:8082/v1}  # llama-server with --mmproj
+    model: ${LLM_VISION_MODEL:-vision-model-tbd}
+    context: 32768
+  transcribe:
+    base_url: ${LLM_TRANSCRIBE_BASE_URL:-http://localhost:8083/v1}  # whisper.cpp server
+    model: ${LLM_TRANSCRIBE_MODEL:-whisper-tbd}
