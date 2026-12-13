@@ -19,6 +19,14 @@ gsm = [
 keychain = [
   "keyring>=25.0.0",
 ]
+# Encrypted local vault (file://), vault agent and `labcore` CLI
+vault = [
+  "pyrage>=1.2.0",
+  "keyring>=25.0.0",
+]
+
+[project.scripts]
+labcore = "labcore.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.25.0"]

@@ -17,6 +17,7 @@ _EXPORTS: dict[str, str] = {
     "ConfigManager": "labcore.config",
     "ConfigManagerError": "labcore.config",
     "SecretBackend": "labcore.secrets",
+    "AgentSecretBackend": "labcore.secrets",
     "SecretManagerError": "labcore.secrets",
     "SecretResolver": "labcore.secrets",
     "GoogleSecretManager": "labcore.secrets",
@@ -33,6 +34,7 @@ _EXPORTS: dict[str, str] = {
 }
 
 __all__ = [
+    "AgentSecretBackend",
     "AsyncModelClient",
     "ConfigEntry",
     "ConfigManager",
@@ -74,6 +76,7 @@ if TYPE_CHECKING:  # pragma: no cover
         RoleConfig,
     )
     from labcore.secrets import (
+        AgentSecretBackend,
         EnvSecretBackend,
         FileSecretBackend,
         GoogleSecretManager,

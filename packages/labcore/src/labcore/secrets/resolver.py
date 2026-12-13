@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from labcore.secrets.agent import AgentSecretBackend
 from labcore.secrets.base import SecretBackend, SecretManagerError
 from labcore.secrets.env import EnvSecretBackend
 from labcore.secrets.file import FileSecretBackend
@@ -16,6 +17,7 @@ def default_backends() -> dict[str, SecretBackend]:
         "keychain": KeychainSecretBackend(),
         "env": EnvSecretBackend(),
         "file": FileSecretBackend(),
+        "agent": AgentSecretBackend(),
     }
 
 
@@ -30,7 +32,7 @@ class SecretResolver:
         if not sep or not scheme:
             raise SecretManagerError(
                 "Secret reference must be a URI such as gsm://..., keychain://<service>/<account>"
-                " or env://<VAR>"
+                ", env://<VAR>, file://<name> or agent://<name>"
             )
         backend = self.backends.get(scheme)
         if backend is None:
