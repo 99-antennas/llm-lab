@@ -72,7 +72,7 @@ services:
       - "127.0.0.1:9099:9099"
     environment:
       PIPELINES_DIR: /app/pipelines
-      PIPELINES_API_KEY: 0p3n-w3bu!
+      PIPELINES_API_KEY: ${PIPELINES_API_KEY:?run via scripts/compose.sh (reads keychain llm-lab-pipelines)}
     restart: unless-stopped
 
   open-webui:
