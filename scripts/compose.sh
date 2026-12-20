@@ -3,5 +3,8 @@
 # Usage: scripts/compose.sh up -d   (any docker compose args)
 set -euo pipefail
 cd "${0:A:h}/.."
-export LLM_LAB_DB_PASSWORD="$(security find-generic-password -s llm-lab-postgres -a postgres -w)"
+# Assign separately so set -e catches a locked/missing keychain item (export masks the exit status).
+# Use a URL-safe password (hex/base64url): it is interpolated into DATABASE_URL unescaped.
+LLM_LAB_DB_PASSWORD="$(security find-generic-password -s llm-lab-postgres -a postgres -w)"
+export LLM_LAB_DB_PASSWORD
 exec docker compose "$@"
