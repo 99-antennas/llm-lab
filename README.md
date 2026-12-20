@@ -45,7 +45,7 @@ env -u SYSTEM_VERSION_COMPAT uv sync --locked --refresh
 # Startup
 
 ```bash
-docker compose up -d
+scripts/compose.sh up -d   # reads the DB password from the macOS Keychain (llm-lab-postgres)
 ```
 
 Starts Postgres, Hermes, the API (including Aerich migrations), Open WebUI, and the Pipelines service.
@@ -139,7 +139,7 @@ browser machine or directly on the server host.
 3. Enable the endpoint and update Open WebUI's saved connections:
 
    ```bash
-   docker compose up -d --build hermes open-webui
+   scripts/compose.sh up -d --build hermes open-webui
    uv run python scripts/fix-openwebui-config.py
    ```
 
@@ -189,7 +189,7 @@ gateway (configuration persists in the Hermes volume):
 docker compose exec hermes hermes plugins enable slack-platform
 docker compose exec hermes hermes config set timezone America/Los_Angeles
 docker compose exec hermes hermes config set agent.api_max_retries 6
-docker compose up -d --build hermes open-webui
+scripts/compose.sh up -d --build hermes open-webui
 docker compose exec hermes hermes cron list
 docker compose exec hermes hermes cron status
 ```
