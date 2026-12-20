@@ -266,6 +266,8 @@ After first deploy, connect the Pipelines service in the Open WebUI admin panel:
 1. **Admin Panel → Settings → Connections**
 2. Under OpenAI API, click **+** to add a new connection:
    - URL: `http://pipelines:9099`
-   - Key: `0p3n-w3bu!`
+   - Key: the value in the macOS Keychain item `llm-lab-pipelines`
+     (`security find-generic-password -s llm-lab-pipelines -a pipelines -w | pbcopy`). Create it first with a
+     random value: `security add-generic-password -s llm-lab-pipelines -a pipelines -w "$(openssl rand -hex 32)"`.
 3. Save — Open WebUI will auto-discover the **File Parser Filter**
 4. **Admin Panel → Pipelines** — confirm it is listed and enabled
